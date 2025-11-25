@@ -1,7 +1,10 @@
 package app;
 
+import java.util.List;
+
+import app.src.model.entity.Person;
 import app.src.service.PersonService;
-import core.ApplicationContext;
+import core.context.ApplicationContext;
 
 public class App {
     public static void main(String[] args) {
@@ -10,7 +13,14 @@ public class App {
         System.out.println(context);
 
         PersonService personService = context.getBean(PersonService.class);
-        personService.createWithName("阿明");
-        System.out.println(personService.getAllPersonsWichNameStartWithSubstring("阿"));
+
+        List<Person> persons = personService.getAllWichNameStartWithSubstring("阿");
+        Person person1 = personService.delete(persons.get(0));
+        Person person2 = personService.delete(persons.get(1));
+
+        personService.drawAsTable(personService.getAllWichNameStartWithSubstring("阿"));
+
+        personService.createWithName(person1.getName());
+        personService.createWithName(person2.getName());
     }
 }
