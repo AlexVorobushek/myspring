@@ -1,8 +1,10 @@
 package app.src.service;
 
 import java.util.List;
+import java.util.UUID;
 
 import app.src.model.entity.Person;
+import app.src.model.exceptions.NotFoundException;
 import app.src.repository.PersonRepository;
 import core.annotations.Autowired;
 import core.annotations.Component;
@@ -33,6 +35,10 @@ public class PersonService {
     public Person delete(Person person) {
         personRepository.delete(person.getId());
         return person;
+    }
+
+    public Person getById(UUID id) throws NotFoundException {
+        return personRepository.getPersonById(id);
     }
 
 

@@ -1,0 +1,52 @@
+package app.src.controller;
+
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.util.UUID;
+
+import app.src.service.Drawer;
+import app.src.service.PersonService;
+import core.annotations.Autowired;
+import core.annotations.Component;
+import core.annotations.PostConstruct;
+
+@Component
+public class Client{
+    @Autowired
+    PersonService service;
+    @Autowired
+    private Drawer drawer;
+
+    BufferedReader reader;
+
+    public void startConsole() {
+        
+        while (true) {
+            try {
+            System.out.print(">");
+            String line = reader.readLine();
+            if (line == null) continue;
+            else if (line.equalsIgnoreCase("exit")) break;
+            else if (line.equalsIgnoreCase("help")) System.out.println("""
+                    Commands:
+                    exit to exit
+                    get all to get all
+                    start with go get all with starting as
+                    new <name> to create new
+                    delete <uuid> to delete
+                    """);
+            else if (line.startsWith("get all")) drawer.drawTable(service.getAll());
+            else if (line.startsWith("new")) System.out.println(service.createWithName(line.substring(4)));
+            else if (line.startsWith("delete")) System.out.println(service.delete(service.getById(UUID.fromString(line.substring(7)))));
+            else if (line.startsWith("start with")) drawer.drawTable(service.getAllWichNameStartWithSubstring(line.substring(11)));
+            else System.out.println("no such command");
+            } catch (Exception e) {System.out.println(e.getMessage());}
+        } 
+         
+    }
+
+    @PostConstruct
+    public void initBufferReader() {
+        reader = new BufferedReader(new InputStreamReader(System.in));
+    }
+}
