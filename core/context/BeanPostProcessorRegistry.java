@@ -5,6 +5,7 @@ import java.util.List;
 
 import core.aop.ProxyBeanPostProcessor;
 import core.lifecycle.BeanPostProcessor;
+import core.lifecycle.LazyBeanPostProcessor;
 
 public class BeanPostProcessorRegistry {
     private final List<BeanPostProcessor> postProcessors;
@@ -14,6 +15,8 @@ public class BeanPostProcessorRegistry {
     }
 
     public void registerDefaultProcessors() {
+        postProcessors.add(new LazyBeanPostProcessor());
+        
         postProcessors.add(new ProxyBeanPostProcessor(
             invocation -> {
                 System.out.println("AOP: before " + invocation.getMethod().getName());
