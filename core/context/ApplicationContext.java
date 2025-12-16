@@ -6,12 +6,12 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.net.URL;
 import java.util.*;
-import java.util.Objects;
 
 import core.BeanFactory;
 import core.annotations.Autowired;
 import core.annotations.Component;
 import core.annotations.PreDestroy;
+import core.annotations.Scope;
 import core.lifecycle.DisposableBean;
 
 public class ApplicationContext implements BeanFactory {
@@ -46,7 +46,13 @@ public class ApplicationContext implements BeanFactory {
             .filter(clazz -> clazz.isAnnotationPresent(Component.class))
             .forEach(clazz -> {
                 String beanName = Introspector.decapitalize(clazz.getSimpleName());
-                beanDefinitionMap.put(beanName, new BeanDefinition(clazz));
+                if (clazz.isAnnotationPresent(Scope.class))
+                    beanDefinitionMap.put(beanName, new BeanDefinition(
+                        clazz,
+                        ScopeType.from(clazz.getAnnotation(Scope.class).value())
+                    ));
+                else
+                    beanDefinitionMap.put(beanName, new BeanDefinition(clazz));
             });
     }
 

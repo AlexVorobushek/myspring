@@ -12,6 +12,8 @@ import core.annotations.PostConstruct;
 
 @Component
 public class Client{
+    private final UUID id = UUID.randomUUID();
+
     @Autowired
     PersonService service;
     @Autowired
@@ -20,7 +22,6 @@ public class Client{
     BufferedReader reader;
 
     public void startConsole() {
-        
         while (true) {
             try {
             System.out.print(">");
