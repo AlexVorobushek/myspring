@@ -4,10 +4,12 @@ import java.beans.Introspector;
 import java.io.File;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.lang.reflect.ParameterizedType;
 import java.net.URL;
 import java.util.*;
 
 import core.BeanFactory;
+import core.annotations.ApplicationContextAware;
 import core.annotations.Autowired;
 import core.annotations.Component;
 import core.annotations.PreDestroy;
@@ -15,6 +17,7 @@ import core.annotations.Scope;
 import core.lifecycle.DisposableBean;
 
 public class ApplicationContext implements BeanFactory {
+
     private final Map<String, BeanDefinition> beanDefinitionMap = new LinkedHashMap<>();
     private final BeanPostProcessorRegistry processorRegistry;
     private final BeanInitializer beanInitializer;
@@ -25,91 +28,167 @@ public class ApplicationContext implements BeanFactory {
         this.beanInitializer = new BeanInitializer(processorRegistry.getProcessors());
         this.dependencySorter = new BeanDependencySorter(beanDefinitionMap);
 
-
         loadBeanDefinitions(basePackage);
-        createBeanInstances();
-        injectDependencies();
+
         processorRegistry.registerDefaultProcessors();
-        initializeBeans();
 
+        initializeSingletons();
 
-
-        System.out.println("  ██ [ApplicationContext] Started");
-        System.out.println("                                                                                      ║");
-        System.out.println("                         ═════════════════════════════════════════════════════════════╝\n\n\n\n");
+        System.out.println("██ [ApplicationContext] Started\n");
     }
 
+    /* ============================================================
+       Bean definition loading
+       ============================================================ */
 
     private void loadBeanDefinitions(String basePackage) {
         List<Class<?>> classes = findAllClasses(basePackage);
+
         classes.stream()
             .filter(clazz -> clazz.isAnnotationPresent(Component.class))
             .forEach(clazz -> {
                 String beanName = Introspector.decapitalize(clazz.getSimpleName());
-                if (clazz.isAnnotationPresent(Scope.class))
-                    beanDefinitionMap.put(beanName, new BeanDefinition(
-                        clazz,
-                        ScopeType.from(clazz.getAnnotation(Scope.class).value())
-                    ));
-                else
-                    beanDefinitionMap.put(beanName, new BeanDefinition(clazz));
+
+                ScopeType scope = ScopeType.SINGLETON;
+                if (clazz.isAnnotationPresent(Scope.class)) {
+                    scope = ScopeType.from(clazz.getAnnotation(Scope.class).value());
+                }
+
+                beanDefinitionMap.put(beanName, new BeanDefinition(clazz, scope));
             });
     }
 
-    private void createBeanInstances() {
-        System.out.println("██ [ApplicationContext] Creating bean instances...");
-        for (BeanDefinition definition : beanDefinitionMap.values()) {
-            try {
-                Object instance = definition.getBeanClass().getDeclaredConstructor().newInstance();
-                definition.setBeanInstance(instance);
-                System.out.println("    Created: " + definition.getBeanClass().getSimpleName());
-            } catch (Exception e) {
-                throw new RuntimeException(e);
+    /* ============================================================
+       Singleton initialization
+       ============================================================ */
+
+    private void initializeSingletons() {
+        System.out.println("██ [ApplicationContext] Initializing singletons...");
+
+        List<String> sortedBeanNames = dependencySorter.sortByDependencies();
+
+        for (String beanName : sortedBeanNames) {
+            BeanDefinition def = beanDefinitionMap.get(beanName);
+
+            if (def.getScope() == ScopeType.SINGLETON) {
+                Object bean = createBean(beanName, def);
+                def.setBeanInstance(bean);
+                System.out.println("    Singleton ready: " + beanName);
+            }
+        }
+        // подключение ApplicationContext
+        for (BeanDefinition def : beanDefinitionMap.values()) {
+            Object bean = def.getBeanInstance();
+            if (bean instanceof ApplicationContextAware aware) {
+                aware.setApplicationContext(this);
             }
         }
     }
 
-    private void injectDependencies() {
-        System.out.println("\n██ [ApplicationContext] Injecting dependencies...");
-        for (BeanDefinition definition : beanDefinitionMap.values()) {
-            Object bean = definition.getBeanInstance();
-            String beanName = bean.getClass().getSimpleName();
-            System.out.println("    Injecting into " + beanName);
+    /* ============================================================
+       Core bean creation pipeline
+       ============================================================ */
 
-            List<Field> fields = List.of(bean.getClass().getDeclaredFields());
-            fields.stream()
-                .filter(field -> field.isAnnotationPresent(Autowired.class))
-                .forEach(field -> {
-                    try {
-                        Object dependency = getBean(field.getType());
-                        field.setAccessible(true);
-                        field.set(bean, dependency);
-                        System.out.println("        " + field.getName() + " = " + dependency.getClass().getSimpleName());
-                    } catch (IllegalAccessException e) {
-                        throw new RuntimeException("[ApplicationContext.injectDependencies] Ошибка: " + field, e);
-                    }
-                });
+    private Object createBean(String beanName, BeanDefinition def) {
+        try {
+            Object bean = def.getBeanClass()
+                    .getDeclaredConstructor()
+                    .newInstance();
+
+            injectDependencies(bean);
+            bean = beanInitializer.initializeBean(bean, beanName);
+
+            return bean;
+        } catch (Exception e) {
+            throw new RuntimeException("Failed to create bean: " + beanName, e);
         }
     }
 
-    private void initializeBeans() {
-        System.out.println("\n██ [ApplicationContext] Initializing beans...");
+    private void injectDependencies(Object bean) {
         
-        // Сортируем бины по зависимостям
-        List<String> sortedBeanNames = dependencySorter.sortByDependencies();
-        System.out.println("  Bean initialization order (sorted by dependencies): " + sortedBeanNames);
+        for (Field field : bean.getClass().getDeclaredFields()) {
+            if (field.isAnnotationPresent(Autowired.class)) {
+                Object dependency = getBean(field.getType());
+                field.setAccessible(true);
+                try {
+                    field.set(bean, dependency);
+                } catch (IllegalAccessException e) {
+                    throw new RuntimeException("Failed to inject " + field, e);
+                }
+            }
+        }
+    }
 
-        for (String beanName : sortedBeanNames) {
-            BeanDefinition def = beanDefinitionMap.get(beanName);
+    /* ============================================================
+       getBean
+       ============================================================ */
+
+    @Override
+    public Object getBean(String name) {
+        BeanDefinition def = beanDefinitionMap.get(name);
+
+        if (def == null)
+            throw new RuntimeException("No bean named " + name);
+
+        if (def.getScope() == ScopeType.SINGLETON) {
+            return def.getBeanInstance();
+        }
+
+        // PROTOTYPE
+        return createBean(name, def);
+    }
+
+    @Override
+    public <T> T getBean(Class<T> beanClass) {
+        List<Map.Entry<String, BeanDefinition>> candidates =
+                beanDefinitionMap.entrySet().stream()
+                        .filter(e -> beanClass.isAssignableFrom(e.getValue().getBeanClass()))
+                        .toList();
+
+        if (candidates.isEmpty())
+            throw new RuntimeException("No bean of type " + beanClass);
+
+        if (candidates.size() > 1)
+            throw new RuntimeException("Multiple beans of type " + beanClass);
+
+        return beanClass.cast(getBean(candidates.getFirst().getKey()));
+    }
+
+    /* ============================================================
+       Shutdown
+       ============================================================ */
+
+    public void close() {
+        System.out.println("\n[ApplicationContext] Closing...");
+
+        for (Map.Entry<String, BeanDefinition> entry : beanDefinitionMap.entrySet()) {
+            BeanDefinition def = entry.getValue();
+
+            if (def.getScope() != ScopeType.SINGLETON)
+                continue;
+
             Object bean = def.getBeanInstance();
 
-            // Инициализируем бин
-            bean = beanInitializer.initializeBean(bean, beanName);
-            def.setBeanInstance(bean);
+            for (Method method : bean.getClass().getDeclaredMethods()) {
+                if (method.isAnnotationPresent(PreDestroy.class)) {
+                    method.setAccessible(true);
+                    try {
+                        method.invoke(bean);
+                    } catch (Exception e) {
+                        throw new RuntimeException(e);
+                    }
+                }
+            }
+
+            if (bean instanceof DisposableBean disposable) {
+                disposable.destroy();
+            }
         }
     }
 
-
+    /* ============================================================
+       Utils
+       ============================================================ */
 
     private List<Class<?>> findAllClasses(String basePackage) {
         String path = basePackage.replace('.', '/');
@@ -122,65 +201,15 @@ public class ApplicationContext implements BeanFactory {
             if (file.isDirectory()) {
                 classes.addAll(findAllClasses(basePackage + "." + file.getName()));
             } else if (file.getName().endsWith(".class")) {
-                String className = basePackage + "." + file.getName().replace(".class", "");
                 try {
-                    classes.add(Class.forName(className));
+                    classes.add(Class.forName(
+                            basePackage + "." + file.getName().replace(".class", "")
+                    ));
                 } catch (ClassNotFoundException e) {
                     throw new RuntimeException(e);
                 }
             }
         }
         return classes;
-    }
-
-    @Override
-    public Object getBean(String name) {
-        return beanDefinitionMap.get(name).getBeanInstance();
-    }
-
-    @Override
-    public <T> T getBean(Class<T> beanClass) {
-        List<BeanDefinition> candidates = beanDefinitionMap.values().stream()
-            .filter(definition -> beanClass.isAssignableFrom(definition.getBeanClass()))
-            .toList();
-
-        if (candidates.isEmpty())
-            throw new RuntimeException("[ApplicationContext.getBean] Нет бина типа " + beanClass);
-
-        if (candidates.size() > 1)
-            throw new RuntimeException("[ApplicationContext.getBean] Существует несколько бинов " + beanClass);
-
-        return beanClass.cast(candidates.getFirst().getBeanInstance());
-    }
-
-    @Override
-    public String toString() {
-        return "Bean list: " + beanDefinitionMap.keySet();
-    }
-
-    public void close() {
-        System.out.println("\n[ApplicationContext] Closing context...");
-        for (String beanName : beanDefinitionMap.keySet()) {
-            Object bean = beanDefinitionMap.get(beanName).getBeanInstance();
-
-            // @PreDestroy
-            for (Method method : bean.getClass().getDeclaredMethods()) {
-                if (method.isAnnotationPresent(PreDestroy.class)) {
-                    method.setAccessible(true);
-                    try {
-                        System.out.println("  ✓ @PreDestroy: " + beanName + "." + method.getName());
-                        method.invoke(bean);
-                    } catch (Exception e) {
-                        throw new RuntimeException("Failed @PreDestroy method on bean: " + beanName, e);
-                    }
-                }
-            }
-
-            // DisposableBean
-            if (bean instanceof DisposableBean) {
-                System.out.println("  ✓ DisposableBean.destroy(): " + beanName);
-                ((DisposableBean) bean).destroy();
-            }
-        }
     }
 }
