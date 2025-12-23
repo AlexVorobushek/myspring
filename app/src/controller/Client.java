@@ -29,7 +29,7 @@ public class Client{
     public void startConsole() {
         while (true) {
             try {
-            System.out.print(">");
+            System.out.print("> ");
             String line = reader.readLine();
             if (line == null) continue;
             else if (line.equalsIgnoreCase("exit")) break;

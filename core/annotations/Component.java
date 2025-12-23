@@ -5,8 +5,8 @@ import java.lang.annotation.Target;
 import java.lang.annotation.ElementType;
 import java.lang.annotation.RetentionPolicy;
 
-@Target(ElementType.TYPE)              // плохо понимаю, зачем
-@Retention(RetentionPolicy.RUNTIME)    // плохо понимаю, зачем
+@Target(ElementType.TYPE)
+@Retention(RetentionPolicy.RUNTIME)
 public @interface Component {
     String value() default "";  // имя бина в контексте spring
 }
